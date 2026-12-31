@@ -1,4 +1,4 @@
-import json
+import json, httpx 
 from pathlib import Path
 from urllib import parse
 
@@ -17,7 +17,19 @@ def build_url(site: dict, nick: str) -> str:
     else:
         return site["profile_url"].replace("{nick}", nick)
 
+def check_site(site: str, nick: str) -> bool | None:
+    """Return True if the account exists, False if not, None if unknown."""
+    site_url = build_url(site, nick)
 
+    headers = {'user-agent': 'nick-hunter/0.1'}
+    response = httpx.get(site_url, headers=headers)
+
+    if response.status_code == httpx.codes.OK:
+        return True
+    elif response.status_code in site["detect"]["not_found"]:
+        return False
+    else: 
+        return None
 
 if __name__ == "__main__":
     print("Number of sites:", len(read_sites(PATH)))

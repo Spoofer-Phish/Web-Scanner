@@ -1,4 +1,12 @@
-from checker import PATH, read_sites, build_url
+from checker import PATH, read_sites, build_url, check_site
+import respx
+
+NICK = "John"
+EXAMPLE_SITE = {
+    "check_url": "https://api.example.com/{nick}",
+    "profile_url": "https://example.com/{nick}",
+    "detect": {"type": "status", "not_found": [404]},
+}
 
 def test_read_sites_returns_list():
     number_of_elements = 5
@@ -14,24 +22,45 @@ def test_first_site_is_github():
     assert list_sites[0]["name"] == 'GitHub'
 
 def test_build_url_inserts_nick():
-    github_site = read_sites(PATH)[0]
-    assert isinstance(github_site, dict)
-
-    nick = "John"
-    url = build_url(github_site, nick)
-    assert url == f"https://api.github.com/users/{nick}"
+    url = build_url(EXAMPLE_SITE, NICK)
+    assert url == f"https://api.example.com/{NICK}"
 
 def test_build_url_escapes_special_characters():
-    github_site = read_sites(PATH)[0]
-    assert isinstance(github_site, dict)
-
     nick = "a/b c"
     special_characters = "a%2Fb%20c"
-    url = build_url(github_site, nick)
-    assert url == f"https://api.github.com/users/{special_characters}"
+    url = build_url(EXAMPLE_SITE, nick)
+    assert url == f"https://api.example.com/{special_characters}"
 
 def test_build_url_uses_profile_url_when_check_url_is_null():
     site = {"check_url": None, "profile_url": "https://example.com/{nick}"}
 
-    url = build_url(site, "John")
-    assert url == "https://example.com/John"
+    url = build_url(site, NICK)
+    assert url == f"https://example.com/{NICK}"
+
+@respx.mock
+def test_check_site_returns_true_for_200():
+    url = build_url(EXAMPLE_SITE, NICK)
+    respx.get(url).respond(200)
+
+    assert check_site(EXAMPLE_SITE, NICK) is True 
+
+@respx.mock
+def test_check_site_returns_false_for_404():
+    url = build_url(EXAMPLE_SITE, NICK)
+    respx.get(url).respond(404)
+
+    assert check_site(EXAMPLE_SITE, NICK) is False 
+
+@respx.mock
+def test_check_site_returns_none_for_500():
+    url = build_url(EXAMPLE_SITE, NICK)
+    respx.get(url).respond(500)
+
+    assert check_site(EXAMPLE_SITE, NICK) is None
+
+@respx.mock
+def test_check_site_uses_not_found_codes_from_site():
+    site = {**EXAMPLE_SITE, "detect": {"type": "status", "not_found": [400]}}
+    respx.get(f"https://api.example.com/{NICK}").respond(400)
+
+    assert check_site(site, NICK) is False
