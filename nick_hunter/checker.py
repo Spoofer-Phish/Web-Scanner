@@ -22,7 +22,7 @@ def build_url(site: dict, nick: str) -> str:
         return site["profile_url"].replace("{nick}", nick)
 
 
-def check_site(site: str, nick: str) -> bool | None:
+def check_site(site: dict, nick: str) -> bool | None:
     """Return True if the account exists, False if not, None if unknown."""
     site_url = build_url(site, nick)
 
