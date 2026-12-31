@@ -15,11 +15,17 @@ def read_sites(sites_path: Path) -> list[dict]:
 
 def build_url(site: dict, nick: str) -> str:
     """Build the URL to check for the given site and nick."""
-    nick = parse.quote(nick, safe="")  # Replace special characters in string
     if site["check_url"]:
+        nick = parse.quote(nick, safe="")  # Replace special characters in string
         return site["check_url"].replace("{nick}", nick)
     else:
-        return site["profile_url"].replace("{nick}", nick)
+        return build_profile_url(site, nick)
+
+
+def build_profile_url(site: dict, nick: str) -> str:
+    """Build the profile URL for the given site and nick."""
+    nick = parse.quote(nick, safe="")  # Replace special characters in string
+    return site["profile_url"].replace("{nick}", nick)
 
 
 def check_site(site: dict, nick: str) -> bool | None:
@@ -28,6 +34,15 @@ def check_site(site: dict, nick: str) -> bool | None:
 
     headers = {"user-agent": "nick-hunter/0.1"}
     response = httpx.get(site_url, headers=headers)
+
+    if site["detect"]["type"] == "text":
+        found_text = site["detect"]["found"]
+        if response.status_code == httpx.codes.OK and found_text in response.text:
+            return True
+        elif response.status_code == httpx.codes.OK:
+            return False
+        else:
+            return None
 
     if response.status_code == httpx.codes.OK:
         return True
