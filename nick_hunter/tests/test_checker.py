@@ -1,5 +1,6 @@
-from checker import PATH, read_sites, build_url, check_site
 import respx
+
+from checker import PATH, build_url, check_site, read_sites
 
 NICK = "John"
 EXAMPLE_SITE = {
@@ -7,6 +8,7 @@ EXAMPLE_SITE = {
     "profile_url": "https://example.com/{nick}",
     "detect": {"type": "status", "not_found": [404]},
 }
+
 
 def test_read_sites_returns_list():
     number_of_elements = 5
@@ -16,14 +18,17 @@ def test_read_sites_returns_list():
     assert isinstance(list_sites[0], dict)
     assert len(list_sites) >= number_of_elements
 
+
 def test_first_site_is_github():
     list_sites = read_sites(PATH)
 
-    assert list_sites[0]["name"] == 'GitHub'
+    assert list_sites[0]["name"] == "GitHub"
+
 
 def test_build_url_inserts_nick():
     url = build_url(EXAMPLE_SITE, NICK)
     assert url == f"https://api.example.com/{NICK}"
+
 
 def test_build_url_escapes_special_characters():
     nick = "a/b c"
@@ -31,25 +36,29 @@ def test_build_url_escapes_special_characters():
     url = build_url(EXAMPLE_SITE, nick)
     assert url == f"https://api.example.com/{special_characters}"
 
+
 def test_build_url_uses_profile_url_when_check_url_is_null():
     site = {"check_url": None, "profile_url": "https://example.com/{nick}"}
 
     url = build_url(site, NICK)
     assert url == f"https://example.com/{NICK}"
 
+
 @respx.mock
 def test_check_site_returns_true_for_200():
     url = build_url(EXAMPLE_SITE, NICK)
     respx.get(url).respond(200)
 
-    assert check_site(EXAMPLE_SITE, NICK) is True 
+    assert check_site(EXAMPLE_SITE, NICK) is True
+
 
 @respx.mock
 def test_check_site_returns_false_for_404():
     url = build_url(EXAMPLE_SITE, NICK)
     respx.get(url).respond(404)
 
-    assert check_site(EXAMPLE_SITE, NICK) is False 
+    assert check_site(EXAMPLE_SITE, NICK) is False
+
 
 @respx.mock
 def test_check_site_returns_none_for_500():
@@ -57,6 +66,7 @@ def test_check_site_returns_none_for_500():
     respx.get(url).respond(500)
 
     assert check_site(EXAMPLE_SITE, NICK) is None
+
 
 @respx.mock
 def test_check_site_uses_not_found_codes_from_site():
