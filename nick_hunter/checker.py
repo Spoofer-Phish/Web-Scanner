@@ -7,6 +7,7 @@ from urllib import parse
 import httpx
 
 PATH = Path(__file__).parent / "sites.json"
+LIMIT = 20
 
 
 def read_sites(sites_path: Path) -> list[dict]:
@@ -34,21 +35,26 @@ async def check_sites(
     sites: list[dict], nick: str
 ) -> AsyncIterator[tuple[dict, bool | None]]:
     """Check all sites at once and yield each site with its result when ready."""
+    sem = asyncio.Semaphore(LIMIT)
     async with httpx.AsyncClient() as client:
         tasks = {
-            asyncio.create_task(check_site(client, site, nick)): site for site in sites
+            asyncio.create_task(check_site(client, site, nick, sem)): site
+            for site in sites
         }
         async for task in asyncio.as_completed(tasks):
             yield tasks[task], await task
 
 
-async def check_site(client: httpx.AsyncClient, site: dict, nick: str) -> bool | None:
+async def check_site(
+    client: httpx.AsyncClient, site: dict, nick: str, semaphore: asyncio.Semaphore
+) -> bool | None:
     """Return True if the account exists, False if not, None if unknown."""
     site_url = build_url(site, nick)
 
     try:
         headers = {"user-agent": "nick-hunter/0.1"}
-        response = await client.get(site_url, headers=headers, timeout=10)
+        async with semaphore:
+            response = await client.get(site_url, headers=headers, timeout=10)
     except httpx.RequestError:
         return None
 

@@ -52,8 +52,18 @@ def test_missing_nick_shows_error():
 def test_cli_shows_only_found_sites(monkeypatch):
     detect = {"type": "status", "not_found": [404]}
     sites = [
-        {"check_url": None, "profile_url": "https://a.com/{nick}", "detect": detect},
-        {"check_url": None, "profile_url": "https://b.com/{nick}", "detect": detect},
+        {
+            "enabled": True,
+            "check_url": None,
+            "profile_url": "https://a.com/{nick}",
+            "detect": detect,
+        },
+        {
+            "enabled": True,
+            "check_url": None,
+            "profile_url": "https://b.com/{nick}",
+            "detect": detect,
+        },
     ]
     monkeypatch.setattr("cli.read_sites", lambda path: sites)
     respx.get("https://a.com/John").respond(200)
@@ -70,10 +80,30 @@ def test_cli_shows_only_found_sites(monkeypatch):
 def test_cli_shows_unknown_count(monkeypatch):
     detect = {"type": "status", "not_found": [404]}
     sites = [
-        {"check_url": None, "profile_url": "https://a.com/{nick}", "detect": detect},
-        {"check_url": None, "profile_url": "https://b.com/{nick}", "detect": detect},
-        {"check_url": None, "profile_url": "https://c.com/{nick}", "detect": detect},
-        {"check_url": None, "profile_url": "https://d.com/{nick}", "detect": detect},
+        {
+            "enabled": True,
+            "check_url": None,
+            "profile_url": "https://a.com/{nick}",
+            "detect": detect,
+        },
+        {
+            "enabled": True,
+            "check_url": None,
+            "profile_url": "https://b.com/{nick}",
+            "detect": detect,
+        },
+        {
+            "enabled": True,
+            "check_url": None,
+            "profile_url": "https://c.com/{nick}",
+            "detect": detect,
+        },
+        {
+            "enabled": True,
+            "check_url": None,
+            "profile_url": "https://d.com/{nick}",
+            "detect": detect,
+        },
     ]
     monkeypatch.setattr("cli.read_sites", lambda path: sites)
     respx.get("https://a.com/John").respond(200)
@@ -91,8 +121,18 @@ def test_cli_shows_unknown_count(monkeypatch):
 def test_cli_continues_when_one_site_fails(monkeypatch):
     detect = {"type": "status", "not_found": [404]}
     sites = [
-        {"check_url": None, "profile_url": "https://a.com/{nick}", "detect": detect},
-        {"check_url": None, "profile_url": "https://b.com/{nick}", "detect": detect},
+        {
+            "enabled": True,
+            "check_url": None,
+            "profile_url": "https://a.com/{nick}",
+            "detect": detect,
+        },
+        {
+            "enabled": True,
+            "check_url": None,
+            "profile_url": "https://b.com/{nick}",
+            "detect": detect,
+        },
     ]
     monkeypatch.setattr("cli.read_sites", lambda path: sites)
     respx.get("https://a.com/John").mock(side_effect=httpx.ConnectError)
@@ -103,3 +143,31 @@ def test_cli_continues_when_one_site_fails(monkeypatch):
     assert result.exit_code == 0
     assert "https://a.com/John" not in result.output
     assert "Found: 1, Unknown: 1" in result.output
+
+
+@respx.mock
+def test_cli_skips_disabled_sites(monkeypatch):
+    detect = {"type": "status", "not_found": [404]}
+    sites = [
+        {
+            "enabled": True,
+            "check_url": None,
+            "profile_url": "https://a.com/{nick}",
+            "detect": detect,
+        },
+        {
+            "enabled": False,
+            "check_url": None,
+            "profile_url": "https://b.com/{nick}",
+            "detect": detect,
+        },
+    ]
+    monkeypatch.setattr("cli.read_sites", lambda path: sites)
+    respx.get("https://a.com/John").respond(200)
+
+    result = runner.invoke(app, ["John"])
+
+    assert result.exit_code == 0
+    assert "https://a.com/John" in result.output
+    assert "https://b.com/John" not in result.output
+    assert "Found: 1" in result.output

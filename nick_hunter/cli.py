@@ -10,8 +10,9 @@ app = typer.Typer()
 PATTERN = r"[a-zA-Z0-9._-]{1,50}"
 
 
-async def search(nick):
-    sites = read_sites(PATH)
+async def search(nick: str) -> None:
+    """Print found profiles as soon as they are ready, then a summary."""
+    sites = [site for site in read_sites(PATH) if site["enabled"]]
 
     found = 0
     unknown = 0

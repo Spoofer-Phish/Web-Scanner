@@ -4,7 +4,7 @@ import time
 import httpx
 import respx
 
-from checker import PATH, build_profile_url, build_url, check_sites, read_sites
+from checker import LIMIT, PATH, build_profile_url, build_url, check_sites, read_sites
 
 NICK = "John"
 EXAMPLE_SITE = {
@@ -185,3 +185,23 @@ def test_check_sites_runs_concurrently():
 
     assert [result for _, result in pairs] == [True] * 5
     assert duration < 0.6
+
+
+@respx.mock
+def test_check_sites_respects_limit():
+    active = 0
+    most_active = 0
+
+    async def slow(request):
+        nonlocal active, most_active
+        active += 1
+        most_active = max(most_active, active)
+        await asyncio.sleep(0.05)
+        active -= 1
+        return httpx.Response(200)
+
+    respx.route().mock(side_effect=slow)
+
+    asyncio.run(collect([EXAMPLE_SITE] * (LIMIT * 2)))
+
+    assert most_active == LIMIT
