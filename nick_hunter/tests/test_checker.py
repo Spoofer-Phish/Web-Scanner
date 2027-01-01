@@ -1,6 +1,9 @@
+import asyncio
+
 import httpx
 import respx
-from checker import PATH, build_profile_url, build_url, check_site, read_sites
+
+from checker import PATH, build_profile_url, build_url, check_sites, read_sites
 
 NICK = "John"
 EXAMPLE_SITE = {
@@ -10,6 +13,10 @@ EXAMPLE_SITE = {
 }
 
 TEXT_SITE = {**EXAMPLE_SITE, "detect": {"type": "text", "found": '"username"'}}
+
+
+def run_check(site):
+    return asyncio.run(check_sites([site], NICK))[0]
 
 
 def test_read_sites_returns_list():
@@ -56,7 +63,7 @@ def test_check_site_returns_true_for_200():
     url = build_url(EXAMPLE_SITE, NICK)
     respx.get(url).respond(200)
 
-    assert check_site(EXAMPLE_SITE, NICK) is True
+    assert run_check(EXAMPLE_SITE) is True
 
 
 @respx.mock
@@ -64,7 +71,7 @@ def test_check_site_returns_false_for_404():
     url = build_url(EXAMPLE_SITE, NICK)
     respx.get(url).respond(404)
 
-    assert check_site(EXAMPLE_SITE, NICK) is False
+    assert run_check(EXAMPLE_SITE) is False
 
 
 @respx.mock
@@ -72,7 +79,7 @@ def test_check_site_returns_none_for_500():
     url = build_url(EXAMPLE_SITE, NICK)
     respx.get(url).respond(500)
 
-    assert check_site(EXAMPLE_SITE, NICK) is None
+    assert run_check(EXAMPLE_SITE) is None
 
 
 @respx.mock
@@ -80,7 +87,7 @@ def test_check_site_uses_not_found_codes_from_site():
     site = {**EXAMPLE_SITE, "detect": {"type": "status", "not_found": [400]}}
     respx.get(f"https://api.example.com/{NICK}").respond(400)
 
-    assert check_site(site, NICK) is False
+    assert run_check(site) is False
 
 
 @respx.mock
@@ -89,14 +96,14 @@ def test_check_site_text_returns_true_when_found():
         200, text='[{"username": "John"}]'
     )
 
-    assert check_site(TEXT_SITE, NICK) is True
+    assert run_check(TEXT_SITE) is True
 
 
 @respx.mock
 def test_check_site_text_returns_false_when_missing():
     respx.get(f"https://api.example.com/{NICK}").respond(200, text="[]")
 
-    assert check_site(TEXT_SITE, NICK) is False
+    assert run_check(TEXT_SITE) is False
 
 
 @respx.mock
@@ -105,18 +112,34 @@ def test_check_site_text_returns_none_for_500():
         500, text='[{"username": "John"}]'
     )
 
-    assert check_site(TEXT_SITE, NICK) is None
+    assert run_check(TEXT_SITE) is None
 
 
 @respx.mock
 def test_check_site_returns_none_on_timeout():
     respx.get(f"https://api.example.com/{NICK}").mock(side_effect=httpx.ConnectTimeout)
 
-    assert check_site(TEXT_SITE, NICK) is None
+    assert run_check(TEXT_SITE) is None
 
 
 @respx.mock
 def test_check_site_returns_none_on_connection_error():
     respx.get(f"https://api.example.com/{NICK}").mock(side_effect=httpx.ConnectError)
 
-    assert check_site(TEXT_SITE, NICK) is None
+    assert run_check(TEXT_SITE) is None
+
+
+@respx.mock
+def test_check_sites_keeps_order():
+    sites = [
+        {**EXAMPLE_SITE, "check_url": "https://a.com/{nick}"},
+        {**EXAMPLE_SITE, "check_url": "https://b.com/{nick}"},
+        {**EXAMPLE_SITE, "check_url": "https://c.com/{nick}"},
+    ]
+    respx.get(f"https://a.com/{NICK}").respond(200)
+    respx.get(f"https://b.com/{NICK}").respond(404)
+    respx.get(f"https://c.com/{NICK}").respond(500)
+
+    results = asyncio.run(check_sites(sites, NICK))
+
+    assert results == [True, False, None]
