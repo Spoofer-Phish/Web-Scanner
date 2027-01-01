@@ -1,5 +1,5 @@
+import httpx
 import respx
-
 from checker import PATH, build_profile_url, build_url, check_site, read_sites
 
 NICK = "John"
@@ -104,5 +104,19 @@ def test_check_site_text_returns_none_for_500():
     respx.get(f"https://api.example.com/{NICK}").respond(
         500, text='[{"username": "John"}]'
     )
+
+    assert check_site(TEXT_SITE, NICK) is None
+
+
+@respx.mock
+def test_check_site_returns_none_on_timeout():
+    respx.get(f"https://api.example.com/{NICK}").mock(side_effect=httpx.ConnectTimeout)
+
+    assert check_site(TEXT_SITE, NICK) is None
+
+
+@respx.mock
+def test_check_site_returns_none_on_connection_error():
+    respx.get(f"https://api.example.com/{NICK}").mock(side_effect=httpx.ConnectError)
 
     assert check_site(TEXT_SITE, NICK) is None

@@ -32,8 +32,11 @@ def check_site(site: dict, nick: str) -> bool | None:
     """Return True if the account exists, False if not, None if unknown."""
     site_url = build_url(site, nick)
 
-    headers = {"user-agent": "nick-hunter/0.1"}
-    response = httpx.get(site_url, headers=headers)
+    try:
+        headers = {"user-agent": "nick-hunter/0.1"}
+        response = httpx.get(site_url, headers=headers, timeout=10)
+    except httpx.RequestError:
+        return None
 
     if site["detect"]["type"] == "text":
         found_text = site["detect"]["found"]

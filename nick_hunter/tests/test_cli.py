@@ -1,7 +1,7 @@
+import httpx
 import respx
-from typer.testing import CliRunner
-
 from cli import app
+from typer.testing import CliRunner
 
 runner = CliRunner()
 
@@ -84,3 +84,21 @@ def test_cli_shows_unknown_count(monkeypatch):
 
     assert result.exit_code == 0
     assert "Found: 2, Unknown: 1" in result.output
+
+
+@respx.mock
+def test_cli_continues_when_one_site_fails(monkeypatch):
+    detect = {"type": "status", "not_found": [404]}
+    sites = [
+        {"check_url": None, "profile_url": "https://a.com/{nick}", "detect": detect},
+        {"check_url": None, "profile_url": "https://b.com/{nick}", "detect": detect},
+    ]
+    monkeypatch.setattr("cli.read_sites", lambda path: sites)
+    respx.get("https://a.com/John").mock(side_effect=httpx.ConnectError)
+    respx.get("https://b.com/John").respond(200)
+
+    result = runner.invoke(app, ["John"])
+
+    assert result.exit_code == 0
+    assert "https://a.com/John" not in result.output
+    assert "Found: 1, Unknown: 1" in result.output
