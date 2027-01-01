@@ -216,3 +216,36 @@ def test_check_site_gives_up_after_all_attempts():
 
     assert run_check(EXAMPLE_SITE) is Status.ERROR
     assert route.call_count == ATTEMPTS
+
+
+@respx.mock
+def test_check_site_returns_blocked_for_403():
+    url = build_url(EXAMPLE_SITE, NICK)
+    respx.get(url).respond(403)
+
+    assert run_check(EXAMPLE_SITE) is Status.BLOCKED
+
+
+@respx.mock
+def test_check_site_text_returns_blocked_for_403():
+    url = build_url(TEXT_SITE, NICK)
+    respx.get(url).respond(403)
+
+    assert run_check(TEXT_SITE) is Status.BLOCKED
+
+
+@respx.mock
+def test_check_site_returns_blocked_for_captcha():
+    url = build_url(EXAMPLE_SITE, NICK)
+    respx.get(url).respond(200, headers={"cf-mitigated": "challenge"})
+
+    assert run_check(EXAMPLE_SITE) is Status.BLOCKED
+
+
+@respx.mock
+def test_check_site_returns_blocked_for_429():
+    url = build_url(EXAMPLE_SITE, NICK)
+    route = respx.get(url).respond(429)
+
+    assert run_check(EXAMPLE_SITE) is Status.BLOCKED
+    assert route.call_count == 1

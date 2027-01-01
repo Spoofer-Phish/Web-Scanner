@@ -21,7 +21,7 @@ async def search(nick: str) -> None:
         if result == Status.FOUND:
             print(build_profile_url(site, nick))
             found += 1
-        elif result == Status.ERROR:
+        elif result in [Status.ERROR, Status.BLOCKED]:
             unknown += 1
 
     print(f"Done. Found: {found}, Unknown: {unknown}")

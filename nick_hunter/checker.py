@@ -74,6 +74,12 @@ async def check_site(
     else:
         return Status.ERROR
 
+    if (
+        response.status_code in [httpx.codes.FORBIDDEN, httpx.codes.TOO_MANY_REQUESTS]
+        or response.headers.get("cf-mitigated") == "challenge"
+    ):
+        return Status.BLOCKED
+
     if site["detect"]["type"] == "text":
         found_text = site["detect"]["found"]
         if response.status_code == httpx.codes.OK and found_text in response.text:
