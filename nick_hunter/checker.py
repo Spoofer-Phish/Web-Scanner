@@ -1,4 +1,5 @@
 import asyncio
+import enum
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -9,6 +10,16 @@ import httpx
 PATH = Path(__file__).parent / "sites.json"
 LIMIT = 20
 ATTEMPTS = 2
+
+
+class Status(enum.StrEnum):
+    """Possible results of checking a site."""
+
+    FOUND = "found"
+    NOT_FOUND = "not_found"
+    BLOCKED = "blocked"
+    ERROR = "error"
+    SKIPPED = "skipped"
 
 
 def read_sites(sites_path: Path) -> list[dict]:
@@ -34,7 +45,7 @@ def build_profile_url(site: dict, nick: str) -> str:
 
 async def check_sites(
     sites: list[dict], nick: str
-) -> AsyncIterator[tuple[dict, bool | None]]:
+) -> AsyncIterator[tuple[dict, Status]]:
     """Check all sites at once and yield each site with its result when ready."""
     sem = asyncio.Semaphore(LIMIT)
     async with httpx.AsyncClient() as client:
@@ -48,8 +59,8 @@ async def check_sites(
 
 async def check_site(
     client: httpx.AsyncClient, site: dict, nick: str, semaphore: asyncio.Semaphore
-) -> bool | None:
-    """Return True if the account exists, False if not, None if unknown."""
+) -> Status:
+    """Check one site and return the status of the account."""
     site_url = build_url(site, nick)
     headers = {"user-agent": "nick-hunter/0.1"}
 
@@ -61,23 +72,23 @@ async def check_site(
         except httpx.RequestError:
             pass
     else:
-        return None
+        return Status.ERROR
 
     if site["detect"]["type"] == "text":
         found_text = site["detect"]["found"]
         if response.status_code == httpx.codes.OK and found_text in response.text:
-            return True
+            return Status.FOUND
         elif response.status_code == httpx.codes.OK:
-            return False
+            return Status.NOT_FOUND
         else:
-            return None
+            return Status.ERROR
 
     if response.status_code == httpx.codes.OK:
-        return True
+        return Status.FOUND
     elif response.status_code in site["detect"]["not_found"]:
-        return False
+        return Status.NOT_FOUND
     else:
-        return None
+        return Status.ERROR
 
 
 if __name__ == "__main__":

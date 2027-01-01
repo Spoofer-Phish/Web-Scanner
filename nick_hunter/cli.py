@@ -3,7 +3,7 @@ import re
 
 import typer
 
-from checker import PATH, build_profile_url, check_sites, read_sites
+from checker import PATH, Status, build_profile_url, check_sites, read_sites
 
 app = typer.Typer()
 
@@ -18,10 +18,10 @@ async def search(nick: str) -> None:
     unknown = 0
 
     async for site, result in check_sites(sites, nick):
-        if result:
+        if result == Status.FOUND:
             print(build_profile_url(site, nick))
             found += 1
-        elif result is None:
+        elif result == Status.ERROR:
             unknown += 1
 
     print(f"Done. Found: {found}, Unknown: {unknown}")
