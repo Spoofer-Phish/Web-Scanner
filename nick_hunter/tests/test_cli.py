@@ -1,7 +1,8 @@
 import httpx
 import respx
-from cli import app
 from typer.testing import CliRunner
+
+from cli import app
 
 runner = CliRunner()
 
