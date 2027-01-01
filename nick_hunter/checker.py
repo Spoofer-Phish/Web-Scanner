@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 from urllib import parse
@@ -31,7 +32,8 @@ def build_profile_url(site: dict, nick: str) -> str:
 async def check_sites(sites: list[dict], nick: str) -> list[bool | None]:
     """Check all sites and return the results in the same order."""
     async with httpx.AsyncClient() as client:
-        return [await check_site(client, site, nick) for site in sites]
+        calls = [check_site(client, site, nick) for site in sites]
+        return await asyncio.gather(*calls)
 
 
 async def check_site(client: httpx.AsyncClient, site: dict, nick: str) -> bool | None:

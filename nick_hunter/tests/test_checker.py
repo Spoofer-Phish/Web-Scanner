@@ -1,4 +1,5 @@
 import asyncio
+import time
 
 import httpx
 import respx
@@ -143,3 +144,19 @@ def test_check_sites_keeps_order():
     results = asyncio.run(check_sites(sites, NICK))
 
     assert results == [True, False, None]
+
+
+@respx.mock
+def test_check_sites_runs_concurrently():
+    async def slow(request):
+        await asyncio.sleep(0.2)
+        return httpx.Response(200)
+
+    respx.route().mock(side_effect=slow)
+
+    start = time.perf_counter()
+    results = asyncio.run(check_sites([EXAMPLE_SITE] * 5, NICK))
+    duration = time.perf_counter() - start
+
+    assert results == [True] * 5
+    assert duration < 0.6
