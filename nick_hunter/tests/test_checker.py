@@ -1,6 +1,17 @@
+import asyncio
+
+import httpx
 import respx
 
-from checker import PATH, build_profile_url, build_url, check_site, read_sites
+from checker import (
+    ATTEMPTS,
+    LIMIT,
+    PATH,
+    build_profile_url,
+    build_url,
+    check_sites,
+    read_sites,
+)
 
 NICK = "John"
 EXAMPLE_SITE = {
@@ -10,6 +21,15 @@ EXAMPLE_SITE = {
 }
 
 TEXT_SITE = {**EXAMPLE_SITE, "detect": {"type": "text", "found": '"username"'}}
+
+
+async def collect(sites):
+    return [pair async for pair in check_sites(sites, NICK)]
+
+
+def run_check(site):
+    _, result = asyncio.run(collect([site]))[0]
+    return result
 
 
 def test_read_sites_returns_list():
@@ -56,7 +76,7 @@ def test_check_site_returns_true_for_200():
     url = build_url(EXAMPLE_SITE, NICK)
     respx.get(url).respond(200)
 
-    assert check_site(EXAMPLE_SITE, NICK) is True
+    assert run_check(EXAMPLE_SITE) is True
 
 
 @respx.mock
@@ -64,7 +84,7 @@ def test_check_site_returns_false_for_404():
     url = build_url(EXAMPLE_SITE, NICK)
     respx.get(url).respond(404)
 
-    assert check_site(EXAMPLE_SITE, NICK) is False
+    assert run_check(EXAMPLE_SITE) is False
 
 
 @respx.mock
@@ -72,7 +92,7 @@ def test_check_site_returns_none_for_500():
     url = build_url(EXAMPLE_SITE, NICK)
     respx.get(url).respond(500)
 
-    assert check_site(EXAMPLE_SITE, NICK) is None
+    assert run_check(EXAMPLE_SITE) is None
 
 
 @respx.mock
@@ -80,7 +100,7 @@ def test_check_site_uses_not_found_codes_from_site():
     site = {**EXAMPLE_SITE, "detect": {"type": "status", "not_found": [400]}}
     respx.get(f"https://api.example.com/{NICK}").respond(400)
 
-    assert check_site(site, NICK) is False
+    assert run_check(site) is False
 
 
 @respx.mock
@@ -89,14 +109,14 @@ def test_check_site_text_returns_true_when_found():
         200, text='[{"username": "John"}]'
     )
 
-    assert check_site(TEXT_SITE, NICK) is True
+    assert run_check(TEXT_SITE) is True
 
 
 @respx.mock
 def test_check_site_text_returns_false_when_missing():
     respx.get(f"https://api.example.com/{NICK}").respond(200, text="[]")
 
-    assert check_site(TEXT_SITE, NICK) is False
+    assert run_check(TEXT_SITE) is False
 
 
 @respx.mock
@@ -105,4 +125,93 @@ def test_check_site_text_returns_none_for_500():
         500, text='[{"username": "John"}]'
     )
 
-    assert check_site(TEXT_SITE, NICK) is None
+    assert run_check(TEXT_SITE) is None
+
+
+@respx.mock
+def test_check_site_returns_none_on_timeout():
+    respx.get(f"https://api.example.com/{NICK}").mock(side_effect=httpx.ConnectTimeout)
+
+    assert run_check(TEXT_SITE) is None
+
+
+@respx.mock
+def test_check_site_returns_none_on_connection_error():
+    respx.get(f"https://api.example.com/{NICK}").mock(side_effect=httpx.ConnectError)
+
+    assert run_check(TEXT_SITE) is None
+
+
+@respx.mock
+def test_check_sites_returns_site_with_result():
+    sites = [
+        {**EXAMPLE_SITE, "check_url": "https://a.com/{nick}"},
+        {**EXAMPLE_SITE, "check_url": "https://b.com/{nick}"},
+        {**EXAMPLE_SITE, "check_url": "https://c.com/{nick}"},
+    ]
+    respx.get(f"https://a.com/{NICK}").respond(200)
+    respx.get(f"https://b.com/{NICK}").respond(404)
+    respx.get(f"https://c.com/{NICK}").respond(500)
+
+    pairs = asyncio.run(collect(sites))
+
+    assert {site["check_url"]: result for site, result in pairs} == {
+        "https://a.com/{nick}": True,
+        "https://b.com/{nick}": False,
+        "https://c.com/{nick}": None,
+    }
+
+
+@respx.mock
+def test_check_sites_yields_fastest_first():
+    async def slow(request):
+        await asyncio.sleep(0.2)
+        return httpx.Response(200)
+
+    slow_site = {**EXAMPLE_SITE, "check_url": "https://a.com/{nick}"}
+    fast_site = {**EXAMPLE_SITE, "check_url": "https://b.com/{nick}"}
+    respx.get(f"https://a.com/{NICK}").mock(side_effect=slow)
+    respx.get(f"https://b.com/{NICK}").respond(200)
+
+    pairs = asyncio.run(collect([slow_site, fast_site]))
+
+    assert [site for site, _ in pairs] == [fast_site, slow_site]
+
+
+@respx.mock
+def test_check_sites_respects_limit():
+    active = 0
+    most_active = 0
+
+    async def slow(request):
+        nonlocal active, most_active
+        active += 1
+        most_active = max(most_active, active)
+        await asyncio.sleep(0.05)
+        active -= 1
+        return httpx.Response(200)
+
+    respx.route().mock(side_effect=slow)
+
+    asyncio.run(collect([EXAMPLE_SITE] * (LIMIT * 2)))
+
+    assert most_active == LIMIT
+
+
+@respx.mock
+def test_check_site_retries_after_connection_error():
+    respx.get(f"https://api.example.com/{NICK}").mock(
+        side_effect=[httpx.ConnectError, httpx.Response(200)]
+    )
+
+    assert run_check(EXAMPLE_SITE) is True
+
+
+@respx.mock
+def test_check_site_gives_up_after_all_attempts():
+    route = respx.get(f"https://api.example.com/{NICK}").mock(
+        side_effect=httpx.ConnectError
+    )
+
+    assert run_check(EXAMPLE_SITE) is None
+    assert route.call_count == ATTEMPTS
