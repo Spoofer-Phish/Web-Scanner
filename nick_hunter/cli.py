@@ -1,16 +1,38 @@
-import re, typer
+import re
+
+import typer
+
+from checker import PATH, build_profile_url, check_site, read_sites
 
 app = typer.Typer()
 
 PATTERN = r"[a-zA-Z0-9._-]{1,50}"
 
+
 @app.command()
 def get_nick(nick: str) -> None:
-    """Check that the nick is valid and print it."""
+    """Search sites for accounts with the given nick."""
     if re.fullmatch(PATTERN, nick):
-        print(nick)
+        print(f"Searching sites with nickname: {nick}...")
+        sites = read_sites(PATH)[:10]
+
+        found = 0
+        unknown = 0
+
+        for site in sites:
+            result = check_site(site, nick)
+            if result:
+                print(build_profile_url(site, nick))
+                found += 1
+            elif result is None:
+                unknown += 1
+
+        print(f"Done. Found: {found}, Unknown: {unknown}")
     else:
-        raise typer.BadParameter("Use 1-50 characters: letters a-z, digits, dot, underscore or hyphen.") 
+        raise typer.BadParameter(
+            "Use 1-50 characters: letters a-z, digits, dot, underscore or hyphen."
+        )
+
 
 if __name__ == "__main__":
     app()
