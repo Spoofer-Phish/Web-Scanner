@@ -8,6 +8,7 @@ import httpx
 
 PATH = Path(__file__).parent / "sites.json"
 LIMIT = 20
+ATTEMPTS = 2
 
 
 def read_sites(sites_path: Path) -> list[dict]:
@@ -50,12 +51,16 @@ async def check_site(
 ) -> bool | None:
     """Return True if the account exists, False if not, None if unknown."""
     site_url = build_url(site, nick)
+    headers = {"user-agent": "nick-hunter/0.1"}
 
-    try:
-        headers = {"user-agent": "nick-hunter/0.1"}
-        async with semaphore:
-            response = await client.get(site_url, headers=headers, timeout=10)
-    except httpx.RequestError:
+    for _ in range(ATTEMPTS):
+        try:
+            async with semaphore:
+                response = await client.get(site_url, headers=headers, timeout=10)
+                break
+        except httpx.RequestError:
+            pass
+    else:
         return None
 
     if site["detect"]["type"] == "text":

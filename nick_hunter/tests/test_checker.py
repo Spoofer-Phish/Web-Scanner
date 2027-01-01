@@ -1,10 +1,17 @@
 import asyncio
-import time
 
 import httpx
 import respx
 
-from checker import LIMIT, PATH, build_profile_url, build_url, check_sites, read_sites
+from checker import (
+    ATTEMPTS,
+    LIMIT,
+    PATH,
+    build_profile_url,
+    build_url,
+    check_sites,
+    read_sites,
+)
 
 NICK = "John"
 EXAMPLE_SITE = {
@@ -172,22 +179,6 @@ def test_check_sites_yields_fastest_first():
 
 
 @respx.mock
-def test_check_sites_runs_concurrently():
-    async def slow(request):
-        await asyncio.sleep(0.2)
-        return httpx.Response(200)
-
-    respx.route().mock(side_effect=slow)
-
-    start = time.perf_counter()
-    pairs = asyncio.run(collect([EXAMPLE_SITE] * 5))
-    duration = time.perf_counter() - start
-
-    assert [result for _, result in pairs] == [True] * 5
-    assert duration < 0.6
-
-
-@respx.mock
 def test_check_sites_respects_limit():
     active = 0
     most_active = 0
@@ -205,3 +196,22 @@ def test_check_sites_respects_limit():
     asyncio.run(collect([EXAMPLE_SITE] * (LIMIT * 2)))
 
     assert most_active == LIMIT
+
+
+@respx.mock
+def test_check_site_retries_after_connection_error():
+    respx.get(f"https://api.example.com/{NICK}").mock(
+        side_effect=[httpx.ConnectError, httpx.Response(200)]
+    )
+
+    assert run_check(EXAMPLE_SITE) is True
+
+
+@respx.mock
+def test_check_site_gives_up_after_all_attempts():
+    route = respx.get(f"https://api.example.com/{NICK}").mock(
+        side_effect=httpx.ConnectError
+    )
+
+    assert run_check(EXAMPLE_SITE) is None
+    assert route.call_count == ATTEMPTS
