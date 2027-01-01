@@ -1,8 +1,9 @@
+import asyncio
 import re
 
 import typer
 
-from checker import PATH, build_profile_url, check_site, read_sites
+from checker import PATH, build_profile_url, check_sites, read_sites
 
 app = typer.Typer()
 
@@ -19,8 +20,9 @@ def get_nick(nick: str) -> None:
         found = 0
         unknown = 0
 
-        for site in sites:
-            result = check_site(site, nick)
+        results = asyncio.run(check_sites(sites, nick))
+
+        for site, result in zip(sites, results):
             if result:
                 print(build_profile_url(site, nick))
                 found += 1

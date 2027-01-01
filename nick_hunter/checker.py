@@ -28,13 +28,19 @@ def build_profile_url(site: dict, nick: str) -> str:
     return site["profile_url"].replace("{nick}", nick)
 
 
-def check_site(site: dict, nick: str) -> bool | None:
+async def check_sites(sites: list[dict], nick: str) -> list[bool | None]:
+    """Check all sites and return the results in the same order."""
+    async with httpx.AsyncClient() as client:
+        return [await check_site(client, site, nick) for site in sites]
+
+
+async def check_site(client: httpx.AsyncClient, site: dict, nick: str) -> bool | None:
     """Return True if the account exists, False if not, None if unknown."""
     site_url = build_url(site, nick)
 
     try:
         headers = {"user-agent": "nick-hunter/0.1"}
-        response = httpx.get(site_url, headers=headers, timeout=10)
+        response = await client.get(site_url, headers=headers, timeout=10)
     except httpx.RequestError:
         return None
 
