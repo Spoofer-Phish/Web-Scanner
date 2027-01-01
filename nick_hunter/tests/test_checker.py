@@ -249,3 +249,29 @@ def test_check_site_returns_blocked_for_429():
 
     assert run_check(EXAMPLE_SITE) is Status.BLOCKED
     assert route.call_count == 1
+
+
+@respx.mock
+def test_check_site_returns_skipped_when_nick_does_not_match():
+    site = {**EXAMPLE_SITE, "nick_regex": "[0-9]+"}
+
+    assert run_check(site) is Status.SKIPPED
+    assert respx.calls.call_count == 0
+
+
+@respx.mock
+def test_check_site_returns_skipped_for_partial_match():
+    site = {**EXAMPLE_SITE, "nick_regex": "Jo"}
+
+    assert run_check(site) is Status.SKIPPED
+    assert respx.calls.call_count == 0
+
+
+@respx.mock
+def test_check_site_checks_site_when_nick_matches():
+    site = {**EXAMPLE_SITE, "nick_regex": "[A-Za-z]+"}
+    url = build_url(site, NICK)
+
+    respx.get(url).respond(200)
+
+    assert run_check(site) is Status.FOUND

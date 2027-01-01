@@ -1,6 +1,7 @@
 import asyncio
 import enum
 import json
+import re
 from collections.abc import AsyncIterator
 from pathlib import Path
 from urllib import parse
@@ -61,6 +62,10 @@ async def check_site(
     client: httpx.AsyncClient, site: dict, nick: str, semaphore: asyncio.Semaphore
 ) -> Status:
     """Check one site and return the status of the account."""
+
+    if (nick_regex := site.get("nick_regex")) and not re.fullmatch(nick_regex, nick):
+        return Status.SKIPPED
+
     site_url = build_url(site, nick)
     headers = {"user-agent": "nick-hunter/0.1"}
 
