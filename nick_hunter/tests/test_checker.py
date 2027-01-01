@@ -7,6 +7,7 @@ from checker import (
     ATTEMPTS,
     LIMIT,
     PATH,
+    Status,
     build_profile_url,
     build_url,
     check_sites,
@@ -72,27 +73,27 @@ def test_build_profile_url_inserts_nick():
 
 
 @respx.mock
-def test_check_site_returns_true_for_200():
+def test_check_site_returns_found_for_200():
     url = build_url(EXAMPLE_SITE, NICK)
     respx.get(url).respond(200)
 
-    assert run_check(EXAMPLE_SITE) is True
+    assert run_check(EXAMPLE_SITE) is Status.FOUND
 
 
 @respx.mock
-def test_check_site_returns_false_for_404():
+def test_check_site_returns_not_found_for_404():
     url = build_url(EXAMPLE_SITE, NICK)
     respx.get(url).respond(404)
 
-    assert run_check(EXAMPLE_SITE) is False
+    assert run_check(EXAMPLE_SITE) is Status.NOT_FOUND
 
 
 @respx.mock
-def test_check_site_returns_none_for_500():
+def test_check_site_returns_error_for_500():
     url = build_url(EXAMPLE_SITE, NICK)
     respx.get(url).respond(500)
 
-    assert run_check(EXAMPLE_SITE) is None
+    assert run_check(EXAMPLE_SITE) is Status.ERROR
 
 
 @respx.mock
@@ -100,46 +101,46 @@ def test_check_site_uses_not_found_codes_from_site():
     site = {**EXAMPLE_SITE, "detect": {"type": "status", "not_found": [400]}}
     respx.get(f"https://api.example.com/{NICK}").respond(400)
 
-    assert run_check(site) is False
+    assert run_check(site) is Status.NOT_FOUND
 
 
 @respx.mock
-def test_check_site_text_returns_true_when_found():
+def test_check_site_text_returns_found_when_present():
     respx.get(f"https://api.example.com/{NICK}").respond(
         200, text='[{"username": "John"}]'
     )
 
-    assert run_check(TEXT_SITE) is True
+    assert run_check(TEXT_SITE) is Status.FOUND
 
 
 @respx.mock
-def test_check_site_text_returns_false_when_missing():
+def test_check_site_text_returns_not_found_when_missing():
     respx.get(f"https://api.example.com/{NICK}").respond(200, text="[]")
 
-    assert run_check(TEXT_SITE) is False
+    assert run_check(TEXT_SITE) is Status.NOT_FOUND
 
 
 @respx.mock
-def test_check_site_text_returns_none_for_500():
+def test_check_site_text_returns_error_for_500():
     respx.get(f"https://api.example.com/{NICK}").respond(
         500, text='[{"username": "John"}]'
     )
 
-    assert run_check(TEXT_SITE) is None
+    assert run_check(TEXT_SITE) is Status.ERROR
 
 
 @respx.mock
-def test_check_site_returns_none_on_timeout():
+def test_check_site_returns_error_on_timeout():
     respx.get(f"https://api.example.com/{NICK}").mock(side_effect=httpx.ConnectTimeout)
 
-    assert run_check(TEXT_SITE) is None
+    assert run_check(TEXT_SITE) is Status.ERROR
 
 
 @respx.mock
-def test_check_site_returns_none_on_connection_error():
+def test_check_site_returns_error_on_connection_error():
     respx.get(f"https://api.example.com/{NICK}").mock(side_effect=httpx.ConnectError)
 
-    assert run_check(TEXT_SITE) is None
+    assert run_check(TEXT_SITE) is Status.ERROR
 
 
 @respx.mock
@@ -156,9 +157,9 @@ def test_check_sites_returns_site_with_result():
     pairs = asyncio.run(collect(sites))
 
     assert {site["check_url"]: result for site, result in pairs} == {
-        "https://a.com/{nick}": True,
-        "https://b.com/{nick}": False,
-        "https://c.com/{nick}": None,
+        "https://a.com/{nick}": Status.FOUND,
+        "https://b.com/{nick}": Status.NOT_FOUND,
+        "https://c.com/{nick}": Status.ERROR,
     }
 
 
@@ -204,7 +205,7 @@ def test_check_site_retries_after_connection_error():
         side_effect=[httpx.ConnectError, httpx.Response(200)]
     )
 
-    assert run_check(EXAMPLE_SITE) is True
+    assert run_check(EXAMPLE_SITE) is Status.FOUND
 
 
 @respx.mock
@@ -213,5 +214,64 @@ def test_check_site_gives_up_after_all_attempts():
         side_effect=httpx.ConnectError
     )
 
-    assert run_check(EXAMPLE_SITE) is None
+    assert run_check(EXAMPLE_SITE) is Status.ERROR
     assert route.call_count == ATTEMPTS
+
+
+@respx.mock
+def test_check_site_returns_blocked_for_403():
+    url = build_url(EXAMPLE_SITE, NICK)
+    respx.get(url).respond(403)
+
+    assert run_check(EXAMPLE_SITE) is Status.BLOCKED
+
+
+@respx.mock
+def test_check_site_text_returns_blocked_for_403():
+    url = build_url(TEXT_SITE, NICK)
+    respx.get(url).respond(403)
+
+    assert run_check(TEXT_SITE) is Status.BLOCKED
+
+
+@respx.mock
+def test_check_site_returns_blocked_for_captcha():
+    url = build_url(EXAMPLE_SITE, NICK)
+    respx.get(url).respond(200, headers={"cf-mitigated": "challenge"})
+
+    assert run_check(EXAMPLE_SITE) is Status.BLOCKED
+
+
+@respx.mock
+def test_check_site_returns_blocked_for_429():
+    url = build_url(EXAMPLE_SITE, NICK)
+    route = respx.get(url).respond(429)
+
+    assert run_check(EXAMPLE_SITE) is Status.BLOCKED
+    assert route.call_count == 1
+
+
+@respx.mock
+def test_check_site_returns_skipped_when_nick_does_not_match():
+    site = {**EXAMPLE_SITE, "nick_regex": "[0-9]+"}
+
+    assert run_check(site) is Status.SKIPPED
+    assert respx.calls.call_count == 0
+
+
+@respx.mock
+def test_check_site_returns_skipped_for_partial_match():
+    site = {**EXAMPLE_SITE, "nick_regex": "Jo"}
+
+    assert run_check(site) is Status.SKIPPED
+    assert respx.calls.call_count == 0
+
+
+@respx.mock
+def test_check_site_checks_site_when_nick_matches():
+    site = {**EXAMPLE_SITE, "nick_regex": "[A-Za-z]+"}
+    url = build_url(site, NICK)
+
+    respx.get(url).respond(200)
+
+    assert run_check(site) is Status.FOUND
