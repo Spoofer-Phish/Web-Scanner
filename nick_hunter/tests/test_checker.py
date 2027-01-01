@@ -16,8 +16,13 @@ EXAMPLE_SITE = {
 TEXT_SITE = {**EXAMPLE_SITE, "detect": {"type": "text", "found": '"username"'}}
 
 
+async def collect(sites):
+    return [pair async for pair in check_sites(sites, NICK)]
+
+
 def run_check(site):
-    return asyncio.run(check_sites([site], NICK))[0]
+    _, result = asyncio.run(collect([site]))[0]
+    return result
 
 
 def test_read_sites_returns_list():
@@ -131,7 +136,7 @@ def test_check_site_returns_none_on_connection_error():
 
 
 @respx.mock
-def test_check_sites_keeps_order():
+def test_check_sites_returns_site_with_result():
     sites = [
         {**EXAMPLE_SITE, "check_url": "https://a.com/{nick}"},
         {**EXAMPLE_SITE, "check_url": "https://b.com/{nick}"},
@@ -141,9 +146,29 @@ def test_check_sites_keeps_order():
     respx.get(f"https://b.com/{NICK}").respond(404)
     respx.get(f"https://c.com/{NICK}").respond(500)
 
-    results = asyncio.run(check_sites(sites, NICK))
+    pairs = asyncio.run(collect(sites))
 
-    assert results == [True, False, None]
+    assert {site["check_url"]: result for site, result in pairs} == {
+        "https://a.com/{nick}": True,
+        "https://b.com/{nick}": False,
+        "https://c.com/{nick}": None,
+    }
+
+
+@respx.mock
+def test_check_sites_yields_fastest_first():
+    async def slow(request):
+        await asyncio.sleep(0.2)
+        return httpx.Response(200)
+
+    slow_site = {**EXAMPLE_SITE, "check_url": "https://a.com/{nick}"}
+    fast_site = {**EXAMPLE_SITE, "check_url": "https://b.com/{nick}"}
+    respx.get(f"https://a.com/{NICK}").mock(side_effect=slow)
+    respx.get(f"https://b.com/{NICK}").respond(200)
+
+    pairs = asyncio.run(collect([slow_site, fast_site]))
+
+    assert [site for site, _ in pairs] == [fast_site, slow_site]
 
 
 @respx.mock
@@ -155,8 +180,8 @@ def test_check_sites_runs_concurrently():
     respx.route().mock(side_effect=slow)
 
     start = time.perf_counter()
-    results = asyncio.run(check_sites([EXAMPLE_SITE] * 5, NICK))
+    pairs = asyncio.run(collect([EXAMPLE_SITE] * 5))
     duration = time.perf_counter() - start
 
-    assert results == [True] * 5
+    assert [result for _, result in pairs] == [True] * 5
     assert duration < 0.6

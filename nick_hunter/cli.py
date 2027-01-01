@@ -10,26 +10,30 @@ app = typer.Typer()
 PATTERN = r"[a-zA-Z0-9._-]{1,50}"
 
 
+async def search(nick):
+    sites = read_sites(PATH)
+
+    found = 0
+    unknown = 0
+
+    async for site, result in check_sites(sites, nick):
+        if result:
+            print(build_profile_url(site, nick))
+            found += 1
+        elif result is None:
+            unknown += 1
+
+    print(f"Done. Found: {found}, Unknown: {unknown}")
+
+
 @app.command()
 def get_nick(nick: str) -> None:
     """Search sites for accounts with the given nick."""
     if re.fullmatch(PATTERN, nick):
         print(f"Searching sites with nickname: {nick}...")
-        sites = read_sites(PATH)[:10]
 
-        found = 0
-        unknown = 0
+        asyncio.run(search(nick))
 
-        results = asyncio.run(check_sites(sites, nick))
-
-        for site, result in zip(sites, results):
-            if result:
-                print(build_profile_url(site, nick))
-                found += 1
-            elif result is None:
-                unknown += 1
-
-        print(f"Done. Found: {found}, Unknown: {unknown}")
     else:
         raise typer.BadParameter(
             "Use 1-50 characters: letters a-z, digits, dot, underscore or hyphen."

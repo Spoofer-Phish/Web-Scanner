@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections.abc import AsyncIterator
 from pathlib import Path
 from urllib import parse
 
@@ -29,11 +30,16 @@ def build_profile_url(site: dict, nick: str) -> str:
     return site["profile_url"].replace("{nick}", nick)
 
 
-async def check_sites(sites: list[dict], nick: str) -> list[bool | None]:
-    """Check all sites and return the results in the same order."""
+async def check_sites(
+    sites: list[dict], nick: str
+) -> AsyncIterator[tuple[dict, bool | None]]:
+    """Check all sites at once and yield each site with its result when ready."""
     async with httpx.AsyncClient() as client:
-        calls = [check_site(client, site, nick) for site in sites]
-        return await asyncio.gather(*calls)
+        tasks = {
+            asyncio.create_task(check_site(client, site, nick)): site for site in sites
+        }
+        async for task in asyncio.as_completed(tasks):
+            yield tasks[task], await task
 
 
 async def check_site(client: httpx.AsyncClient, site: dict, nick: str) -> bool | None:
